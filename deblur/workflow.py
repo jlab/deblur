@@ -19,6 +19,8 @@ import time
 import warnings
 import io
 import os
+import shutil
+import tempfile
 
 import skbio
 from biom.table import Table
@@ -206,7 +208,8 @@ def build_index_sortmerna(ref_fp, working_dir):
     Returns
     -------
     all_db: tuple
-        filepaths to SortMeRNA indexed reference databases
+        paths to the SortMeRNA index directories, in the same order as
+        `ref_fp`
     """
     logger = logging.getLogger(__name__)
     logger.info('build_index_sortmerna files %s to'
@@ -215,18 +218,31 @@ def build_index_sortmerna(ref_fp, working_dir):
     for db in ref_fp:
         fasta_dir, fasta_filename = split(db)
         index_basename = splitext(fasta_filename)[0]
-        db_output = join(working_dir, index_basename)
+        db_output = join(working_dir, '%s.smr_idx' % index_basename)
         logger.debug('processing file %s into location %s' % (db, db_output))
-        params = ['indexdb_rna', '--ref', '%s,%s' %
-                  (db, db_output), '--tmpdir', working_dir]
+        if not isfile(db):
+            logger.critical('given reference file %s does not exist' % db)
+            raise RuntimeError(
+                'Cannot index database file, since it does not exist %s' % db)
+        os.makedirs(db_output, exist_ok=True)
+        run_dir = tempfile.mkdtemp(prefix='smr_index_', dir=working_dir)
+        # SortMeRNA 4 insists on --reads even in index-only mode, so the
+        # reference itself is passed; nothing is aligned with --index 1.
+        params = ['sortmerna', '--ref', db, '--reads', db,
+                  '--idx-dir', db_output, '--workdir', run_dir,
+                  '--index', '1']
         sout, serr, res = _system_call(params)
+        shutil.rmtree(run_dir, ignore_errors=True)
         if not res == 0:
-            logger.error('Problem running indexdb_rna on file %s to dir %s. '
+            logger.error('Problem running sortmerna on file %s to dir %s. '
                          'database not indexed' % (db, db_output))
             logger.debug('stdout: %s' % sout)
             logger.debug('stderr: %s' % serr)
             logger.critical('execution halted')
-            raise RuntimeError('Cannot index database file %s' % db)
+            raise RuntimeError(
+                ('Cannot index database file %s.'
+                 '\nCommand was: %s\nError is: %s') % (
+                     db, ' '.join(params), serr))
         logger.debug('file %s indexed' % db)
         all_db.append(db_output)
     return all_db
@@ -443,12 +459,26 @@ def remove_artifacts_seqs(seqs_fp,
         # run SortMeRNA
         # we use -e 100 to remove E-value based filtering by sortmerna
         # since we use bitscore/identity/coverage filtering instead
-        params = ['sortmerna', '--reads', seqs_fp, '--ref', '%s,%s' %
-                  (db, ref_db_fp[i]),
-                  '--aligned', blast_output, '--blast', '3', '--best', '1',
-                  '--print_all_reads', '-v', '-e', '100']
-
+        # '1 cigar qcov' gives the same columns as '--blast 3' in
+        # SortMeRNA 2.x: 12 BLAST m8 columns, CIGAR [12], query coverage [13].
+        # '--best 1' from 2.x is dropped: SortMeRNA 4 reports the best
+        # alignment per read by default.
+        # Every call needs its own empty work dir (kvdb/readb must not be
+        # shared between runs, e.g. in parallel deblur).
+        run_dir = tempfile.mkdtemp(prefix='smr_run_', dir=working_dir)
+        params = ['sortmerna', '--reads', seqs_fp, '--ref', db,
+                  '--idx-dir', ref_db_fp[i],
+                  '--aligned', blast_output, '--blast', '1 cigar qcov',
+                  '--print_all_reads', '-e', '100',
+                  '--workdir', run_dir,
+                  '--index', '0',
+                  '--threads', str(threads)]
+        # params = ['sortmerna', '--reads', seqs_fp, '--ref', '%s,%s' %
+        #           (db, ref_db_fp[i]),
+        #           '--aligned', blast_output, '--blast', '3', '--best', '1',
+        #           '--print_all_reads', '-v', '-e', '100']
         sout, serr, res = _system_call(params)
+        shutil.rmtree(run_dir, ignore_errors=True)
         if not res == 0:
             logger.error('sortmerna error on file %s' % seqs_fp)
             logger.error('stdout : %s' % sout)
