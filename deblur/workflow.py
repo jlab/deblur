@@ -239,7 +239,10 @@ def build_index_sortmerna(ref_fp, working_dir):
             logger.debug('stdout: %s' % sout)
             logger.debug('stderr: %s' % serr)
             logger.critical('execution halted')
-            raise RuntimeError('Cannot index database file %s' % db)
+            raise RuntimeError(
+                ('Cannot index database file %s. '
+                 'Command was: %s\nError is\n%s') % (
+                     db, ' '.join(params), ''.join(serr)))
         logger.debug('file %s indexed' % db)
         all_db.append(db_output)
     return all_db
