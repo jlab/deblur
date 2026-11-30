@@ -44,7 +44,7 @@ jobs:
             channels:
               - conda-forge
               - bioconda
-          # current versions: vsearch 2.32.0 [conda: 2.32.0], mafft 7.526 (2024/Apr) [conda: 7.525], sortmerna 8.0.2 [conda: 8.0.2]
+          # current versions: vsearch 2.32.0 [conda: 2.32.0], mafft 7.526 (2024/Apr) [conda: 7.525], sortmerna 8.0.2 [conda: 8.0.2] 
           create-args: >-
             python=${{ matrix.python-version }}
             pip
