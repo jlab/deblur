@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.8", "3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]  #  "3.12" and later fail due to missing build for old skbio 0.5.x and other deps
+        python-version: ["3.8", "3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
 
     defaults:
       run:
@@ -71,7 +71,7 @@ jobs:
           echo "::endgroup::"
 
       - name: Install deblur
-        # install dependencies through conda, not via pip
+        # heavy deps come from conda; pip only fills in missing pure-Python packages
         run: python -m pip install -e .
 
       - name: Run tests
