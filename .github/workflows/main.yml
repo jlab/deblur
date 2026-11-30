@@ -50,7 +50,7 @@ jobs:
             pip
             h5py
             vsearch>=2.7.0,<=2.32.0
-            mafft=>7.394,<=7.526
+            mafft>=7.394,<=7.526
             sortmerna>=4.3.7,<=8.0.2
             pytest
             pytest-cov
