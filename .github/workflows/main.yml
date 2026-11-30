@@ -64,10 +64,12 @@ jobs:
       - name: Replace conda SortMeRNA with release binary (Python 3.8)
         if: matrix.python-version == '3.8'
         run: |
-          target=`which -a sortmerna | head -n 1`
+          set -o pipefail
+          target=$(which -a sortmerna | head -n 1)
           wget -qO- https://github.com/sortmerna/sortmerna/releases/download/v4.3.7/sortmerna-4.3.7-Linux.tar.gz \
             | tar -xz -C "$RUNNER_TEMP" --strip-components=2 sortmerna-4.3.7-Linux/bin/sortmerna
-          mv -v $RUNNER_TEMP/sortmerna-4.3.7-Linux/bin/sortmerna $(target) && chmod a+x $(target)
+          mv -v $RUNNER_TEMP/sortmerna $target && chmod a+x $target
+          sortmerna --version
 
       - name: Show software versions
         run: |
