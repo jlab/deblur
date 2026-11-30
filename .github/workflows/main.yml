@@ -67,7 +67,11 @@ jobs:
           python --version
           vsearch --version
           mafft --version
+          sortmerna --version || echo "sortmerna exit code: $?"
           micromamba list
+          echo "::endgroup::"
+          echo "::group::CPU"
+          lscpu | grep -E 'Model name|Flags'
           echo "::endgroup::"
 
       - name: Install deblur
