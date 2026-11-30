@@ -12,6 +12,7 @@ from os import stat
 from glob import glob
 import logging
 import re
+import resource
 import scipy
 import numpy as np
 import subprocess
@@ -19,7 +20,6 @@ import time
 import warnings
 import io
 import os
-import resource
 
 import skbio
 from biom.table import Table
