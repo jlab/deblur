@@ -20,7 +20,7 @@ import resource
 
 from deblur.deblurring import (deblur, get_default_error_profile)
 from deblur.parallel_deblur import parallel_deblur
-from deblur.workflow import (launch_workflow, trim_seqs, dereplicate_seqs,
+from deblur.workflow import (launch_workflow, trim_and_dereplicate_seqs,
                              remove_artifacts_seqs,
                              multiple_sequence_alignment,
                              remove_chimeras_denovo_from_seqs,
@@ -118,7 +118,7 @@ def deblur_seqs(seqs_fp, mean_error, error_dist, indel_prob,
             f.write(s.to_fasta())
 
 
-# TRIM LENGTH COMMAND
+# TRIM LENGTH & SEQUENCE DEREPLICATION/SINGLETON REMOVAL COMMAND
 @deblur_cmds.command()
 @click.argument('seqs_fp', required=True,
                 type=click.Path(resolve_path=True, readable=True, exists=True,
@@ -128,33 +128,6 @@ def deblur_seqs(seqs_fp, mean_error, error_dist, indel_prob,
                                 file_okay=True))
 @click.option('--trim-length', '-t', required=True, type=int,
               help="Sequence trim length")
-@click.option('--log-level', required=False,
-              type=click.IntRange(1, 5, clamp=True), default=2,
-              show_default=True, help="Level of messages for log file"
-              "(range 1-debug to 5-critical")
-@click.option('--log-file', required=False,
-              type=click.Path(resolve_path=True, readable=True,
-                              exists=False, dir_okay=True),
-              default='deblur.log',
-              show_default=True, help="log file name")
-def trim(seqs_fp, output_fp, trim_length, log_level, log_file):
-    """Trim FASTA sequences"""
-    start_log(level=log_level * 10, filename=log_file)
-    logger = logging.getLogger(__name__)
-    logger.info('deblur deblur_seqs started on file %s' % seqs_fp)
-    with open(output_fp, 'w') as out_f:
-        for label, seq in trim_seqs(sequence_generator(seqs_fp), trim_length):
-            out_f.write(">%s\n%s\n" % (label, seq))
-
-
-# SEQUENCE DEREPLICATION/SINGLETON REMOVAL COMMAND
-@deblur_cmds.command()
-@click.argument('seqs_fp', required=True,
-                type=click.Path(resolve_path=True, readable=True, exists=True,
-                                file_okay=True))
-@click.argument('output_fp', required=True,
-                type=click.Path(resolve_path=True, readable=True, exists=False,
-                                file_okay=True))
 @click.option('--min-size', required=False, type=int, default=2,
               show_default=True, help="Discard sequences with an abundance "
               "value smaller than min-size")
@@ -167,17 +140,13 @@ def trim(seqs_fp, output_fp, trim_length, log_level, log_file):
                               exists=False, dir_okay=True),
               default='deblur.log',
               show_default=True, help="log file name")
-def dereplicate(seqs_fp, output_fp, min_size, log_level, log_file):
-    """
-    Dereplicate FASTA sequences.
-
-    Dereplicate input FASTA sequences and remove clusters
-    with fewer than minimum number of occurrences (set by --min-size).
-    """
+def trim_and_dereplicate(seqs_fp, output_fp, trim_length, min_size, log_level, log_file):
+    """Trim and dereplicate FASTA sequences"""
     start_log(level=log_level * 10, filename=log_file)
-    dereplicate_seqs(seqs_fp=seqs_fp,
-                     output_fp=output_fp,
-                     min_size=min_size)
+    logger = logging.getLogger(__name__)
+    logger.info('deblur deblur_seqs started on file %s' % seqs_fp)
+    trim_and_dereplicate_seqs(
+        seqs_fp, output_fp, trim_length, min_size, use_log=log_file)
 
 
 # ARTIFACT REMOVAL COMMAND
