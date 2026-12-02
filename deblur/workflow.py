@@ -134,11 +134,13 @@ def trim_and_dereplicate_seqs(seqs_fp, output_fp, trim_len, left_trim_len,
 
     # compose and execute vsearch commands for trimming and dereplication
     cmd_trim = ('vsearch '
-        '--fastx_filter %s '
-        '--fastq_trunclen %i '
-        '--fastq_stripleft %i '
-        '--no_progress '
-        '--fastaout - ') % (seqs_fp, trim_len - left_trim_len, left_trim_len)
+                '--fastx_filter %s '
+                '--fastq_trunclen %i '
+                '--fastq_stripleft %i '
+                '--no_progress '
+                '--fastaout - ') % (seqs_fp,
+                                    trim_len - left_trim_len,
+                                    left_trim_len)
     cmd_dereplicate = ('vsearch '
                        '--derep_fulllength '
                        '- '
@@ -170,7 +172,8 @@ def trim_and_dereplicate_seqs(seqs_fp, output_fp, trim_len, left_trim_len,
 
     # inspect ratio of trimmed reads
     vsearch_trimlog_pattern = re.compile(
-        r"(\d+) sequences kept \(of which (\d+) truncated\), (\d+) sequences discarded")
+        r"(\d+) sequences kept \(of which (\d+) truncated\), "
+        r"(\d+) sequences discarded")
     match = None
     for line in stderr.split("\n"):
         match = vsearch_trimlog_pattern.search(line)
@@ -852,7 +855,8 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
     logger.info('--------------------------------------------------------')
     logger.info('launch_workflow for file %s' % seqs_fp)
 
-    # Step 1 & 2: Trim sequences to specified length and dereplicate both via vsearch
+    # Step 1 & 2: Trim sequences to specified length and dereplicate both via
+    # vsearch
     output_derep_fp = join(working_dir, "%s.trim.derep" % basename(seqs_fp))
     trim_and_dereplicate_seqs(seqs_fp=seqs_fp,
                               output_fp=output_derep_fp,

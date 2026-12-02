@@ -156,7 +156,7 @@ class workflowTests(TestCase):
                 seqs_f.write(">%s\n%s\n" % seq)
         output_fp = join(self.working_dir, "seqs_derep.fasta")
 
-        with self.assertRaises(ValueError)
+        with self.assertRaises(ValueError):
             trim_and_dereplicate_seqs(seqs_fp=seqs_fp,
                                       output_fp=output_fp,
                                       min_size=1,

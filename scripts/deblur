@@ -15,8 +15,6 @@ from shutil import rmtree
 import logging
 import sys
 from glob import glob
-import time
-import resource
 
 from deblur.deblurring import (deblur, get_default_error_profile)
 from deblur.parallel_deblur import parallel_deblur
@@ -139,7 +137,8 @@ def deblur_seqs(seqs_fp, mean_error, error_dist, indel_prob,
                               exists=False, dir_okay=True),
               default='deblur.log',
               show_default=True, help="log file name")
-def trim_and_dereplicate(seqs_fp, output_fp, trim_length, min_size, log_level, log_file):
+def trim_and_dereplicate(seqs_fp, output_fp, trim_length, min_size,
+                         log_level, log_file):
     """Trim and dereplicate FASTA sequences"""
     start_log(level=log_level * 10, filename=log_file)
     logger = logging.getLogger(__name__)
