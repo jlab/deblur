@@ -12,7 +12,6 @@ from os import stat
 from glob import glob
 import logging
 import re
-import resource
 import scipy
 import numpy as np
 import subprocess
@@ -29,7 +28,6 @@ from biom.util import biom_open
 from biom import load_table
 
 from deblur.deblurring import deblur
-from deblur.stefan import get_start, get_time
 
 
 sniff_fasta = skbio.io.io_registry.get_sniffer('fasta')
@@ -160,8 +158,7 @@ def trim_and_dereplicate_seqs(seqs_fp, output_fp, trim_len, left_trim_len,
         'pipefail',
         '-c',
         '%s | %s' % (cmd_trim, cmd_dereplicate)])
-    #print("cmd: %s | %s" % (cmd_trim, cmd_dereplicate))
-    #print(stdout, stderr, res)
+
     if not res == 0:
         msg = ('Problem running vsearch trimming '
                '& dereplication on file %s') % seqs_fp
@@ -856,7 +853,6 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
     logger.info('launch_workflow for file %s' % seqs_fp)
 
     # Step 1 & 2: Trim sequences to specified length and dereplicate both via vsearch
-    start = get_start()
     output_derep_fp = join(working_dir, "%s.trim.derep" % basename(seqs_fp))
     trim_and_dereplicate_seqs(seqs_fp=seqs_fp,
                               output_fp=output_derep_fp,
@@ -864,10 +860,8 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
                               left_trim_len=left_trim_length,
                               min_size=min_size,
                               threads=threads_per_sample)
-    logger.info('STEFTIME, single-input (%s): steps 1&2 = trim and dereplicate sequences: %f' % (basename(seqs_fp), get_time(start)))
 
     # Step 3: Remove artifacts
-    start = get_start()
     output_artif_fp, num_seqs_left, _ = remove_artifacts_seqs(
         seqs_fp=output_derep_fp, ref_fp=ref_fp, working_dir=working_dir,
         ref_db_fp=ref_db_fp, negate=True, threads=threads_per_sample,
@@ -877,10 +871,8 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
                       seqs_fp, UserWarning)
         logger.warning('remove artifacts failed, aborting')
         return None
-    logger.info('STEFTIME, single-input (%s): step 3 = Remove artifacts: %f' % (basename(seqs_fp), get_time(start)))
 
     # Step 4: Multiple sequence alignment
-    start = get_start()
     if num_seqs_left > 1:
         output_msa_fp = join(working_dir,
                              "%s.msa" % basename(output_artif_fp))
@@ -901,10 +893,8 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
         warnings.warn(err_msg, UserWarning)
         logger.warning(err_msg)
         return None
-    logger.info('STEFTIME, single-input (%s): step 4 = multiple sequence alignment: %f' % (basename(seqs_fp), get_time(start)))
 
     # Step 5: Launch deblur
-    start = get_start()
     output_deblur_fp = join(working_dir,
                             "%s.deblur" % basename(output_msa_fp))
     with open(output_deblur_fp, 'w') as f:
@@ -920,13 +910,10 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
             # remove '-' from aligned sequences
             s.sequence = s.sequence.replace('-', '')
             f.write(s.to_fasta())
-    logger.info('STEFTIME, single-input (%s): step 5 = launch deblur: %f' % (basename(seqs_fp), get_time(start)))
 
     # Step 6: Chimera removal
-    start = get_start()
     output_no_chimeras_fp = remove_chimeras_denovo_from_seqs(
         output_deblur_fp, working_dir, threads=threads_per_sample)
-    logger.info('STEFTIME, single-input (%s): step 6 = chimera removal: %f' % (basename(seqs_fp), get_time(start)))
 
     logger.info('finished processing file')
     return output_no_chimeras_fp
