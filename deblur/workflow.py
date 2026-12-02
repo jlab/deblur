@@ -104,43 +104,85 @@ def sequence_generator(input_fp):
         yield (record.metadata['id'], str(record))
 
 
-def trim_seqs(input_seqs, trim_len, left_trim_len):
-    """Trim FASTA sequences to specified length.
+def trim_and_dereplicate_seqs(seqs_fp, output_fp, trim_len, left_trim_len,
+                              min_size=2, use_log=False, threads=1):
+    """Trim FASTA sequences to specified length AND dereplicate and remove
+       singletons using VSEARCH
 
     Parameters
     ----------
-    input_seqs : iterable of (str, str)
-        The list of input sequences in (label, sequence) format
+    seqs_fp : string
+        filepath to FASTA sequence file
+    output_fp : string
+        filepath to trimmed and dereplicated sequences (FASTA format)
     trim_len : int
         Sequence trimming length. Specify a value of -1 to disable trimming.
     left_trim_len : int
         Sequence trimming from the 5' end. A value of 0 will disable this trim.
-
-
-    Returns
-    -------
-    Generator of (str, str)
-        The trimmed sequences in (label, sequence) format
+    min_size : integer, optional
+        discard sequences with an abundance value smaller
+        than integer
+    use_log: boolean, optional
+        save the vsearch logfile as well (to output_fp.log)
+        default=False
+    threads : int, optional
+        number of threads to use (0 for all available)
     """
-    # counters for the number of trimmed and total sequences
     logger = logging.getLogger(__name__)
-
-    okseqs = 0
-    totseqs = 0
-
+    logger.info('trim and dereplicate seqs file %s' % seqs_fp)
+    log_name = "%s.log" % output_fp
     if trim_len < -1:
         raise ValueError("Invalid trim_len: %d" % trim_len)
 
-    for label, seq in input_seqs:
-        totseqs += 1
+    # compose and execute vsearch commands for trimming and dereplication
+    cmd_trim = ('vsearch '
+        '--fastx_filter %s '
+        '--fastq_trunclen %i '
+        '--fastq_stripleft %i '
+        '--no_progress '
+        '--fastaout - ') % (seqs_fp, trim_len - left_trim_len, left_trim_len)
+    cmd_dereplicate = ('vsearch '
+                       '--derep_fulllength '
+                       '- '
+                       '--output %s '
+                       '--sizeout '
+                       '--fasta_width 0 '
+                       '--minuniquesize %i '
+                       '--minseqlength 1 '
+                       '--quiet '
+                       '--threads %i') % (output_fp, min_size, threads)
+    if use_log:
+        cmd_dereplicate += ' --log %s' % log_name
 
-        if trim_len == -1:
-            okseqs += 1
-            yield label, seq
-        elif len(seq) >= trim_len:
-            okseqs += 1
-            yield label, seq[left_trim_len:trim_len]
+    stdout, stderr, res = _system_call([
+        'bash',
+        '-o',
+        'pipefail',
+        '-c',
+        '%s | %s' % (cmd_trim, cmd_dereplicate)])
+    #print("cmd: %s | %s" % (cmd_trim, cmd_dereplicate))
+    #print(stdout, stderr, res)
+    if not res == 0:
+        msg = ('Problem running vsearch trimming '
+               '& dereplication on file %s') % seqs_fp
+        logger.error(msg)
+        logger.debug('commands used:\n%s | %s' % (cmd_trim, cmd_dereplicate))
+        logger.debug('stdout: %s' % stdout)
+        logger.debug('stderr: %s' % stderr)
+        raise ValueError('%s. STDERR: %s' % (msg, stderr))
 
+    # inspect ratio of trimmed reads
+    vsearch_trimlog_pattern = re.compile(
+        r"(\d+) sequences kept \(of which (\d+) truncated\), (\d+) sequences discarded")
+    match = None
+    for line in stderr.split("\n"):
+        match = vsearch_trimlog_pattern.search(line)
+        if match:
+            break
+    if match is None:
+        raise ValueError("vsearch trim statistics not found")
+    okseqs, truncated, discarded = map(int, match.groups())
+    totseqs = okseqs + discarded
     if okseqs < 0.01*totseqs:
         logger = logging.getLogger(__name__)
         errmsg = 'Vast majority of sequences (%d / %d) are shorter ' \
@@ -152,49 +194,6 @@ def trim_seqs(input_seqs, trim_len, left_trim_len):
     else:
         logger.debug('trimmed to length %d (%d / %d remaining)'
                      % (trim_len, okseqs, totseqs))
-
-
-def dereplicate_seqs(seqs_fp,
-                     output_fp,
-                     min_size=2,
-                     use_log=False,
-                     threads=1):
-    """Dereplicate FASTA sequences and remove singletons using VSEARCH.
-
-    Parameters
-    ----------
-    seqs_fp : string
-        filepath to FASTA sequence file
-    output_fp : string
-        file path to dereplicated sequences (FASTA format)
-    min_size : integer, optional
-        discard sequences with an abundance value smaller
-        than integer
-    use_log: boolean, optional
-        save the vsearch logfile as well (to output_fp.log)
-        default=False
-    threads : int, optional
-        number of threads to use (0 for all available)
-    """
-    logger = logging.getLogger(__name__)
-    logger.info('dereplicate seqs file %s' % seqs_fp)
-
-    log_name = "%s.log" % output_fp
-
-    params = ['vsearch', '--derep_fulllength', seqs_fp,
-              '--output', output_fp, '--sizeout',
-              '--fasta_width', '0', '--minuniquesize', str(min_size),
-              '--quiet', '--threads', str(threads)]
-    if use_log:
-        params.extend(['--log', log_name])
-    sout, serr, res = _system_call(params)
-    if not res == 0:
-        logger.error('Problem running vsearch dereplication on file %s' %
-                     seqs_fp)
-        logger.debug('parameters used:\n%s' % params)
-        logger.debug('stdout: %s' % sout)
-        logger.debug('stderr: %s' % serr)
-        return
 
 
 def build_index_sortmerna(ref_fp, working_dir):
@@ -856,25 +855,16 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
     logger.info('--------------------------------------------------------')
     logger.info('launch_workflow for file %s' % seqs_fp)
 
-    # Step 1: Trim sequences to specified length
+    # Step 1 & 2: Trim sequences to specified length and dereplicate both via vsearch
     start = get_start()
-    output_trim_fp = join(working_dir, "%s.trim" % basename(seqs_fp))
-    with open(output_trim_fp, 'w') as out_f:
-        for label, seq in trim_seqs(
-                input_seqs=sequence_generator(seqs_fp),
-                trim_len=trim_length,
-                left_trim_len=left_trim_length):
-            out_f.write(">%s\n%s\n" % (label, seq))
-    logger.info('STEFTIME, single-input (%s): step 1 = trim sequence to specified length: %f' % (basename(seqs_fp), get_time(start)))
-
-    # Step 2: Dereplicate sequences
-    start = get_start()
-    output_derep_fp = join(working_dir,
-                           "%s.derep" % basename(output_trim_fp))
-    dereplicate_seqs(seqs_fp=output_trim_fp,
-                     output_fp=output_derep_fp,
-                     min_size=min_size, threads=threads_per_sample)
-    logger.info('STEFTIME, single-input (%s): step 2 = dereplicate sequences: %f' % (basename(seqs_fp), get_time(start)))
+    output_derep_fp = join(working_dir, "%s.trim.derep" % basename(seqs_fp))
+    trim_and_dereplicate_seqs(seqs_fp=seqs_fp,
+                              output_fp=output_derep_fp,
+                              trim_len=trim_length,
+                              left_trim_len=left_trim_length,
+                              min_size=min_size,
+                              threads=threads_per_sample)
+    logger.info('STEFTIME, single-input (%s): steps 1&2 = trim and dereplicate sequences: %f' % (basename(seqs_fp), get_time(start)))
 
     # Step 3: Remove artifacts
     start = get_start()
