@@ -19,12 +19,11 @@ from biom import load_table
 import logging
 from skbio import Sequence
 
-from deblur.workflow import (dereplicate_seqs,
+from deblur.workflow import (trim_and_dereplicate_seqs,
                              remove_chimeras_denovo_from_seqs,
                              remove_artifacts_seqs,
                              create_otu_table,
                              get_files_for_table,
-                             trim_seqs,
                              multiple_sequence_alignment,
                              launch_workflow,
                              split_sequence_file_on_sample_ids_to_files,
@@ -127,8 +126,20 @@ class workflowTests(TestCase):
                 ("seq4", "aggatgcgagatgcgtg"),
                 ("seq5", "gagtgcgagatgcgtggtgagg"),
                 ("seq6", "ggatgcgagatgcgtggtgatt"),
-                ("seq7", "agggcgagattcctagtgga--")]
-        obs = trim_seqs(seqs, -1, 0)
+                ("seq7", "agggcgagattcctagtgga")]
+        seqs_fp = join(self.working_dir, "seqs.fasta")
+        with open(seqs_fp, 'w') as seqs_f:
+            for seq in seqs:
+                seqs_f.write(">%s\n%s\n" % seq)
+        output_fp = join(self.working_dir, "seqs_derep.fasta")
+
+        trim_and_dereplicate_seqs(seqs_fp=seqs_fp,
+                                  output_fp=output_fp,
+                                  min_size=1,
+                                  trim_len=-1, left_trim_len=0)
+        obs = [(item[0].split(';')[0], item[1])
+               for item in sequence_generator(output_fp)]
+
         self.assertEqual(list(obs), seqs)
 
     def test_trim_seqs_notrim_outofbounds(self):
@@ -139,8 +150,17 @@ class workflowTests(TestCase):
                 ("seq5", "gagtgcgagatgcgtggtgagg"),
                 ("seq6", "ggatgcgagatgcgtggtgatt"),
                 ("seq7", "agggcgagattcctagtgga--")]
-        with self.assertRaises(ValueError):
-            list(trim_seqs(seqs, -2, 0))
+        seqs_fp = join(self.working_dir, "seqs.fasta")
+        with open(seqs_fp, 'w') as seqs_f:
+            for seq in seqs:
+                seqs_f.write(">%s\n%s\n" % seq)
+        output_fp = join(self.working_dir, "seqs_derep.fasta")
+
+        with self.assertRaises(ValueError)
+            trim_and_dereplicate_seqs(seqs_fp=seqs_fp,
+                                      output_fp=output_fp,
+                                      min_size=1,
+                                      trim_len=-2, left_trim_len=0)
 
     def test_trim_seqs(self):
         seqs = [("seq1", "tagggcaagactccatggtatga"),
@@ -149,17 +169,24 @@ class workflowTests(TestCase):
                 ("seq4", "aggatgcgagatgcgtg"),
                 ("seq5", "gagtgcgagatgcgtggtgagg"),
                 ("seq6", "ggatgcgagatgcgtggtgatt"),
-                ("seq7", "agggcgagattcctagtgga--")]
-        obs = trim_seqs(seqs, 20, 0)
+                ("seq7", "agggcgagattcctagtgga")]
+        seqs_fp = join(self.working_dir, "seqs.fasta")
+        with open(seqs_fp, 'w') as seqs_f:
+            for seq in seqs:
+                seqs_f.write(">%s\n%s\n" % seq)
+        output_fp = join(self.working_dir, "seqs_derep.fasta")
 
-        self.assertTrue(isinstance(obs, GeneratorType))
-
-        exp = [("seq1", "tagggcaagactccatggta"),
-               ("seq2", "cggaggcgagatgcgtggta"),
-               ("seq3", "tactagcaagattcctggta"),
-               ("seq5", "gagtgcgagatgcgtggtga"),
-               ("seq6", "ggatgcgagatgcgtggtga"),
-               ("seq7", "agggcgagattcctagtgga")]
+        trim_and_dereplicate_seqs(seqs_fp=seqs_fp,
+                                  output_fp=output_fp,
+                                  min_size=1,
+                                  trim_len=20, left_trim_len=0)
+        obs = [item for item in sequence_generator(output_fp)]
+        exp = [("seq1;size=1", "tagggcaagactccatggta"),
+               ("seq2;size=1", "cggaggcgagatgcgtggta"),
+               ("seq3;size=1", "tactagcaagattcctggta"),
+               ("seq5;size=1", "gagtgcgagatgcgtggtga"),
+               ("seq6;size=1", "ggatgcgagatgcgtggtga"),
+               ("seq7;size=1", "agggcgagattcctagtgga")]
         self.assertEqual(list(obs), exp)
 
     def test_trim_seqs_left(self):
@@ -169,17 +196,23 @@ class workflowTests(TestCase):
                 ("seq4", "aggatgcgagatgcgtg"),
                 ("seq5", "gagtgcgagatgcgtggtgagg"),
                 ("seq6", "ggatgcgagatgcgtggtgatt"),
-                ("seq7", "agggcgagattcctagtgga--")]
-        obs = trim_seqs(seqs, 20, 5)
+                ("seq7", "agggcgagattcctagtgga")]
+        seqs_fp = join(self.working_dir, "seqs.fasta")
+        with open(seqs_fp, 'w') as seqs_f:
+            for seq in seqs:
+                seqs_f.write(">%s\n%s\n" % seq)
+        output_fp = join(self.working_dir, "seqs_derep.fasta")
 
-        self.assertTrue(isinstance(obs, GeneratorType))
+        trim_and_dereplicate_seqs(seqs_fp=seqs_fp,
+                                  output_fp=output_fp,
+                                  trim_len=20, left_trim_len=5, min_size=1)
+        obs = [item for item in sequence_generator(output_fp)]
 
-        exp = [("seq1", "caagactccatggta"),
-               ("seq2", "gcgagatgcgtggta"),
-               ("seq3", "gcaagattcctggta"),
-               ("seq5", "cgagatgcgtggtga"),
-               ("seq6", "cgagatgcgtggtga"),
-               ("seq7", "gagattcctagtgga")]
+        exp = [("seq5;size=2", "cgagatgcgtggtga"),
+               ("seq1;size=1", "caagactccatggta"),
+               ("seq2;size=1", "gcgagatgcgtggta"),
+               ("seq3;size=1", "gcaagattcctggta"),
+               ("seq7;size=1", "gagattcctagtgga")]
         self.assertEqual(list(obs), exp)
 
     def test_dereplicate_seqs_remove_singletons(self):
@@ -200,8 +233,9 @@ class workflowTests(TestCase):
 
         output_fp = join(self.working_dir, "seqs_derep.fasta")
 
-        dereplicate_seqs(seqs_fp=seqs_fp,
-                         output_fp=output_fp)
+        trim_and_dereplicate_seqs(seqs_fp=seqs_fp,
+                                  output_fp=output_fp,
+                                  trim_len=len(seqs[0][1]), left_trim_len=0)
         self.assertTrue(isfile(output_fp))
 
         exp = [("seq1;size=3",
@@ -231,9 +265,10 @@ class workflowTests(TestCase):
 
         output_fp = join(self.working_dir, "seqs_derep.fasta")
 
-        dereplicate_seqs(seqs_fp=seqs_fp,
-                         output_fp=output_fp,
-                         min_size=1)
+        trim_and_dereplicate_seqs(seqs_fp=seqs_fp,
+                                  output_fp=output_fp,
+                                  min_size=1,
+                                  trim_len=len(seqs[0][1]), left_trim_len=0)
         self.assertTrue(isfile(output_fp))
 
         exp = [("seq1;size=3",
