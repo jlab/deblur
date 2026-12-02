@@ -10,7 +10,6 @@ from unittest import TestCase, main
 from shutil import rmtree
 from tempfile import mkdtemp
 from os import listdir, remove
-from types import GeneratorType
 from os.path import join, isfile, abspath, dirname, splitext
 
 from skbio import DNA
