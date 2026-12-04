@@ -27,7 +27,7 @@ from biom.table import Table
 from biom.util import biom_open
 from biom import load_table
 
-from deblur.deblurring import deblur
+from deblur.deblurring import deblur, deblur_psa
 
 
 sniff_fasta = skbio.io.io_registry.get_sniffer('fasta')
@@ -559,6 +559,54 @@ def multiple_sequence_alignment(seqs_fp, threads=1):
     return msa_fp
 
 
+def pairwise_sequence_alignments(seqs_fp, threads=1):
+    """Perform all against all pairwise sequence alignments with vsearch.
+
+    Parameters
+    ----------
+    seqs_fp: string
+        filepath to FASTA file for pairwise sequence alignments
+    threads: integer, optional
+        number of threads to use. 0 to use all threads
+
+    Returns
+    -------
+    pairalignments_fp : str
+        name of output pairwise alignment file or None if error encountered
+    """
+    logger = logging.getLogger(__name__)
+    logger.info(
+        'all against all pairwise sequence alignment seqs file %s' % seqs_fp)
+
+    if stat(seqs_fp).st_size == 0:
+        logger.warning(
+            'pairwise alignment failed. file %s has no reads' % seqs_fp)
+        return None
+    pairalignments_fp = seqs_fp + '.psa'
+    params = [
+        'vsearch',
+        # alignment command of vsearch:
+        # https://torognes.github.io/vsearch/
+        #                               commands/vsearch-allpairs_global.1.html
+        '--allpairs_global',
+        seqs_fp,
+        '--acceptall',  # don't skip any alignments
+        '--threads', str(threads),
+        '--userout', pairalignments_fp,
+        '--n_mismatch',  # ensure aligning with N (ambiguos base) is a mismatch
+        '--userfields',
+        'query+target+qilo+ql+qihi+tilo+tl+tihi+diffs+gaps+mism'
+    ]
+
+    sout, serr, res = _system_call(params)
+    if not res == 0:
+        logger.info(('pairwise alignment failed for file %s'
+                     ' (maybe only 1 read?)') % seqs_fp)
+        logger.debug('stderr : %s' % serr)
+        return None
+    return pairalignments_fp
+
+
 def remove_chimeras_denovo_from_seqs(seqs_fp, working_dir, threads=1):
     """Remove chimeras de novo using UCHIME (VSEARCH implementation).
 
@@ -670,7 +718,7 @@ def write_biom_table(table, biom_fp):
 
 def get_files_for_table(input_dir,
                         file_end='.trim.derep.no_artifacts'
-                        '.msa.deblur.no_chimeras'):
+                        '.psa.deblur.no_chimeras'):
     """Get a list of files to add to the output table
 
     Parameters:
@@ -679,7 +727,7 @@ def get_files_for_table(input_dir,
         name of the directory containing the deblurred fasta files
     file_end : string
         the ending of all the fasta files to be added to the table
-        (default '.fasta.trim.derep.no_artifacts.msa.deblur.no_chimeras')
+        (default '.fasta.trim.derep.no_artifacts.psa.deblur.no_chimeras')
 
     Returns
     -------
@@ -876,21 +924,21 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
         logger.warning('remove artifacts failed, aborting')
         return None
 
-    # Step 4: Multiple sequence alignment
+    # Step 4: All-against-all pairwise sequence alignments
+    output_psa_fp = None
     if num_seqs_left > 1:
-        output_msa_fp = join(working_dir,
-                             "%s.msa" % basename(output_artif_fp))
-        alignment = multiple_sequence_alignment(seqs_fp=output_artif_fp,
-                                                threads=threads_per_sample)
-        if not alignment:
-            warnings.warn('Problem performing multiple sequence alignment '
+        output_psa_fp = pairwise_sequence_alignments(
+            seqs_fp=output_artif_fp, threads=threads_per_sample)
+        if not output_psa_fp:
+            warnings.warn('Problem performing pairwise sequence alignments '
                           'on file %s' % seqs_fp, UserWarning)
-            logger.warning('msa failed. aborting')
+            logger.warning('pairwise sequence alignments failed. aborting')
             return None
     elif num_seqs_left == 1:
         # only one sequence after remove artifacts (but could be many reads)
-        # no need to run MSA - just use the pre-msa file as input for next step
-        output_msa_fp = output_artif_fp
+        # no need to run alignment - just use the pre-alignment file as input
+        # for next step
+        output_psa_fp = output_artif_fp
     else:
         err_msg = ('No sequences left after artifact removal in '
                    'file %s' % seqs_fp)
@@ -900,15 +948,15 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
 
     # Step 5: Launch deblur
     output_deblur_fp = join(working_dir,
-                            "%s.deblur" % basename(output_msa_fp))
+                            "%s.deblur" % basename(output_psa_fp))
     with open(output_deblur_fp, 'w') as f:
-        seqs = deblur(sequence_generator(output_msa_fp), mean_error,
-                      error_dist, indel_prob, indel_max)
+        seqs = deblur_psa(output_artif_fp, output_psa_fp, mean_error,
+                          error_dist, indel_prob, indel_max)
         if seqs is None:
             warnings.warn('multiple sequence alignment file %s contains '
-                          'no sequences' % output_msa_fp, UserWarning)
+                          'no sequences' % output_psa_fp, UserWarning)
             logger.warning('no sequences returned from deblur for file %s' %
-                           output_msa_fp)
+                           output_psa_fp)
             return None
         for s in seqs:
             # remove '-' from aligned sequences
