@@ -19,13 +19,15 @@ import time
 import warnings
 import io
 import os
+import shutil
+import tempfile
 
 import skbio
 from biom.table import Table
 from biom.util import biom_open
 from biom import load_table
 
-from deblur.deblurring import deblur
+from deblur.deblurring import deblur, deblur_psa
 
 
 sniff_fasta = skbio.io.io_registry.get_sniffer('fasta')
@@ -100,43 +102,87 @@ def sequence_generator(input_fp):
         yield (record.metadata['id'], str(record))
 
 
-def trim_seqs(input_seqs, trim_len, left_trim_len):
-    """Trim FASTA sequences to specified length.
+def trim_and_dereplicate_seqs(seqs_fp, output_fp, trim_len, left_trim_len,
+                              min_size=2, use_log=False, threads=1):
+    """Trim FASTA sequences to specified length AND dereplicate and remove
+       singletons using VSEARCH
 
     Parameters
     ----------
-    input_seqs : iterable of (str, str)
-        The list of input sequences in (label, sequence) format
+    seqs_fp : string
+        filepath to FASTA sequence file
+    output_fp : string
+        filepath to trimmed and dereplicated sequences (FASTA format)
     trim_len : int
         Sequence trimming length. Specify a value of -1 to disable trimming.
     left_trim_len : int
         Sequence trimming from the 5' end. A value of 0 will disable this trim.
-
-
-    Returns
-    -------
-    Generator of (str, str)
-        The trimmed sequences in (label, sequence) format
+    min_size : integer, optional
+        discard sequences with an abundance value smaller
+        than integer
+    use_log: boolean, optional
+        save the vsearch logfile as well (to output_fp.log)
+        default=False
+    threads : int, optional
+        number of threads to use (0 for all available)
     """
-    # counters for the number of trimmed and total sequences
     logger = logging.getLogger(__name__)
-
-    okseqs = 0
-    totseqs = 0
-
+    logger.info('trim and dereplicate seqs file %s' % seqs_fp)
+    log_name = "%s.log" % output_fp
     if trim_len < -1:
         raise ValueError("Invalid trim_len: %d" % trim_len)
 
-    for label, seq in input_seqs:
-        totseqs += 1
+    # compose and execute vsearch commands for trimming and dereplication
+    cmd_trim = ('vsearch '
+                '--fastx_filter %s '
+                '--fastq_trunclen %i '
+                '--fastq_stripleft %i '
+                '--no_progress '
+                '--fastaout - ') % (seqs_fp,
+                                    trim_len - left_trim_len,
+                                    left_trim_len)
+    cmd_dereplicate = ('vsearch '
+                       '--derep_fulllength '
+                       '- '
+                       '--output %s '
+                       '--sizeout '
+                       '--fasta_width 0 '
+                       '--minuniquesize %i '
+                       '--minseqlength 1 '
+                       '--quiet '
+                       '--threads %i') % (output_fp, min_size, threads)
+    if use_log:
+        cmd_dereplicate += ' --log %s' % log_name
 
-        if trim_len == -1:
-            okseqs += 1
-            yield label, seq
-        elif len(seq) >= trim_len:
-            okseqs += 1
-            yield label, seq[left_trim_len:trim_len]
+    stdout, stderr, res = _system_call([
+        'bash',
+        '-o',
+        'pipefail',
+        '-c',
+        '%s | %s' % (cmd_trim, cmd_dereplicate)])
 
+    if not res == 0:
+        msg = ('Problem running vsearch trimming '
+               '& dereplication on file %s') % seqs_fp
+        logger.error(msg)
+        logger.debug('commands used:\n%s | %s' % (cmd_trim, cmd_dereplicate))
+        logger.debug('stdout: %s' % stdout)
+        logger.debug('stderr: %s' % stderr)
+        raise ValueError('%s. STDERR: %s' % (msg, stderr))
+
+    # inspect ratio of trimmed reads
+    vsearch_trimlog_pattern = re.compile(
+        r"(\d+) sequences kept \(of which (\d+) truncated\), "
+        r"(\d+) sequences discarded")
+    match = None
+    for line in stderr.split("\n"):
+        match = vsearch_trimlog_pattern.search(line)
+        if match:
+            break
+    if match is None:
+        raise ValueError("vsearch trim statistics not found")
+    okseqs, truncated, discarded = map(int, match.groups())
+    totseqs = okseqs + discarded
     if okseqs < 0.01*totseqs:
         logger = logging.getLogger(__name__)
         errmsg = 'Vast majority of sequences (%d / %d) are shorter ' \
@@ -148,49 +194,6 @@ def trim_seqs(input_seqs, trim_len, left_trim_len):
     else:
         logger.debug('trimmed to length %d (%d / %d remaining)'
                      % (trim_len, okseqs, totseqs))
-
-
-def dereplicate_seqs(seqs_fp,
-                     output_fp,
-                     min_size=2,
-                     use_log=False,
-                     threads=1):
-    """Dereplicate FASTA sequences and remove singletons using VSEARCH.
-
-    Parameters
-    ----------
-    seqs_fp : string
-        filepath to FASTA sequence file
-    output_fp : string
-        file path to dereplicated sequences (FASTA format)
-    min_size : integer, optional
-        discard sequences with an abundance value smaller
-        than integer
-    use_log: boolean, optional
-        save the vsearch logfile as well (to output_fp.log)
-        default=False
-    threads : int, optional
-        number of threads to use (0 for all available)
-    """
-    logger = logging.getLogger(__name__)
-    logger.info('dereplicate seqs file %s' % seqs_fp)
-
-    log_name = "%s.log" % output_fp
-
-    params = ['vsearch', '--derep_fulllength', seqs_fp,
-              '--output', output_fp, '--sizeout',
-              '--fasta_width', '0', '--minuniquesize', str(min_size),
-              '--quiet', '--threads', str(threads)]
-    if use_log:
-        params.extend(['--log', log_name])
-    sout, serr, res = _system_call(params)
-    if not res == 0:
-        logger.error('Problem running vsearch dereplication on file %s' %
-                     seqs_fp)
-        logger.debug('parameters used:\n%s' % params)
-        logger.debug('stdout: %s' % sout)
-        logger.debug('stderr: %s' % serr)
-        return
 
 
 def build_index_sortmerna(ref_fp, working_dir):
@@ -206,7 +209,8 @@ def build_index_sortmerna(ref_fp, working_dir):
     Returns
     -------
     all_db: tuple
-        filepaths to SortMeRNA indexed reference databases
+        paths to the SortMeRNA index directories, in the same order as
+        `ref_fp`
     """
     logger = logging.getLogger(__name__)
     logger.info('build_index_sortmerna files %s to'
@@ -215,18 +219,31 @@ def build_index_sortmerna(ref_fp, working_dir):
     for db in ref_fp:
         fasta_dir, fasta_filename = split(db)
         index_basename = splitext(fasta_filename)[0]
-        db_output = join(working_dir, index_basename)
+        db_output = join(working_dir, '%s.smr_idx' % index_basename)
         logger.debug('processing file %s into location %s' % (db, db_output))
-        params = ['indexdb_rna', '--ref', '%s,%s' %
-                  (db, db_output), '--tmpdir', working_dir]
+        if not isfile(db):
+            logger.critical('given reference file %s does not exist' % db)
+            raise RuntimeError(
+                'Cannot index database file, since it does not exist %s' % db)
+        os.makedirs(db_output, exist_ok=True)
+        run_dir = tempfile.mkdtemp(prefix='smr_index_', dir=working_dir)
+        # SortMeRNA 4 insists on --reads even in index-only mode, so the
+        # reference itself is passed; nothing is aligned with --index 1.
+        params = ['sortmerna', '--ref', db, '--reads', db,
+                  '--idx-dir', db_output, '--workdir', run_dir,
+                  '--index', '1']
         sout, serr, res = _system_call(params)
+        shutil.rmtree(run_dir, ignore_errors=True)
         if not res == 0:
-            logger.error('Problem running indexdb_rna on file %s to dir %s. '
+            logger.error('Problem running sortmerna on file %s to dir %s. '
                          'database not indexed' % (db, db_output))
             logger.debug('stdout: %s' % sout)
             logger.debug('stderr: %s' % serr)
             logger.critical('execution halted')
-            raise RuntimeError('Cannot index database file %s' % db)
+            raise RuntimeError(
+                ('Cannot index database file %s.'
+                 '\nCommand was: %s\nError is: %s') % (
+                     db, ' '.join(params), serr))
         logger.debug('file %s indexed' % db)
         all_db.append(db_output)
     return all_db
@@ -443,12 +460,26 @@ def remove_artifacts_seqs(seqs_fp,
         # run SortMeRNA
         # we use -e 100 to remove E-value based filtering by sortmerna
         # since we use bitscore/identity/coverage filtering instead
-        params = ['sortmerna', '--reads', seqs_fp, '--ref', '%s,%s' %
-                  (db, ref_db_fp[i]),
-                  '--aligned', blast_output, '--blast', '3', '--best', '1',
-                  '--print_all_reads', '-v', '-e', '100']
-
+        # '1 cigar qcov' gives the same columns as '--blast 3' in
+        # SortMeRNA 2.x: 12 BLAST m8 columns, CIGAR [12], query coverage [13].
+        # '--best 1' from 2.x is dropped: SortMeRNA 4 reports the best
+        # alignment per read by default.
+        # Every call needs its own empty work dir (kvdb/readb must not be
+        # shared between runs, e.g. in parallel deblur).
+        run_dir = tempfile.mkdtemp(prefix='smr_run_', dir=working_dir)
+        params = ['sortmerna', '--reads', seqs_fp, '--ref', db,
+                  '--idx-dir', ref_db_fp[i],
+                  '--aligned', blast_output, '--blast', '1 cigar qcov',
+                  '--print_all_reads', '-e', '100',
+                  '--workdir', run_dir,
+                  '--index', '0',
+                  '--threads', str(threads)]
+        # params = ['sortmerna', '--reads', seqs_fp, '--ref', '%s,%s' %
+        #           (db, ref_db_fp[i]),
+        #           '--aligned', blast_output, '--blast', '3', '--best', '1',
+        #           '--print_all_reads', '-v', '-e', '100']
         sout, serr, res = _system_call(params)
+        shutil.rmtree(run_dir, ignore_errors=True)
         if not res == 0:
             logger.error('sortmerna error on file %s' % seqs_fp)
             logger.error('stdout : %s' % sout)
@@ -526,6 +557,54 @@ def multiple_sequence_alignment(seqs_fp, threads=1):
         logger.debug('stderr : %s' % serr)
         return None
     return msa_fp
+
+
+def pairwise_sequence_alignments(seqs_fp, threads=1):
+    """Perform all against all pairwise sequence alignments with vsearch.
+
+    Parameters
+    ----------
+    seqs_fp: string
+        filepath to FASTA file for pairwise sequence alignments
+    threads: integer, optional
+        number of threads to use. 0 to use all threads
+
+    Returns
+    -------
+    pairalignments_fp : str
+        name of output pairwise alignment file or None if error encountered
+    """
+    logger = logging.getLogger(__name__)
+    logger.info(
+        'all against all pairwise sequence alignment seqs file %s' % seqs_fp)
+
+    if stat(seqs_fp).st_size == 0:
+        logger.warning(
+            'pairwise alignment failed. file %s has no reads' % seqs_fp)
+        return None
+    pairalignments_fp = seqs_fp + '.psa'
+    params = [
+        'vsearch',
+        # alignment command of vsearch:
+        # https://torognes.github.io/vsearch/
+        #                               commands/vsearch-allpairs_global.1.html
+        '--allpairs_global',
+        seqs_fp,
+        '--acceptall',  # don't skip any alignments
+        '--threads', str(threads),
+        '--userout', pairalignments_fp,
+        '--n_mismatch',  # ensure aligning with N (ambiguos base) is a mismatch
+        '--userfields',
+        'query+target+qilo+ql+qihi+tilo+tl+tihi+diffs+gaps+mism'
+    ]
+
+    sout, serr, res = _system_call(params)
+    if not res == 0:
+        logger.info(('pairwise alignment failed for file %s'
+                     ' (maybe only 1 read?)') % seqs_fp)
+        logger.debug('stderr : %s' % serr)
+        return None
+    return pairalignments_fp
 
 
 def remove_chimeras_denovo_from_seqs(seqs_fp, working_dir, threads=1):
@@ -639,7 +718,7 @@ def write_biom_table(table, biom_fp):
 
 def get_files_for_table(input_dir,
                         file_end='.trim.derep.no_artifacts'
-                        '.msa.deblur.no_chimeras'):
+                        '.psa.deblur.no_chimeras'):
     """Get a list of files to add to the output table
 
     Parameters:
@@ -648,7 +727,7 @@ def get_files_for_table(input_dir,
         name of the directory containing the deblurred fasta files
     file_end : string
         the ending of all the fasta files to be added to the table
-        (default '.fasta.trim.derep.no_artifacts.msa.deblur.no_chimeras')
+        (default '.fasta.trim.derep.no_artifacts.psa.deblur.no_chimeras')
 
     Returns
     -------
@@ -824,20 +903,16 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
     logger.info('--------------------------------------------------------')
     logger.info('launch_workflow for file %s' % seqs_fp)
 
-    # Step 1: Trim sequences to specified length
-    output_trim_fp = join(working_dir, "%s.trim" % basename(seqs_fp))
-    with open(output_trim_fp, 'w') as out_f:
-        for label, seq in trim_seqs(
-                input_seqs=sequence_generator(seqs_fp),
-                trim_len=trim_length,
-                left_trim_len=left_trim_length):
-            out_f.write(">%s\n%s\n" % (label, seq))
-    # Step 2: Dereplicate sequences
-    output_derep_fp = join(working_dir,
-                           "%s.derep" % basename(output_trim_fp))
-    dereplicate_seqs(seqs_fp=output_trim_fp,
-                     output_fp=output_derep_fp,
-                     min_size=min_size, threads=threads_per_sample)
+    # Step 1 & 2: Trim sequences to specified length and dereplicate both via
+    # vsearch
+    output_derep_fp = join(working_dir, "%s.trim.derep" % basename(seqs_fp))
+    trim_and_dereplicate_seqs(seqs_fp=seqs_fp,
+                              output_fp=output_derep_fp,
+                              trim_len=trim_length,
+                              left_trim_len=left_trim_length,
+                              min_size=min_size,
+                              threads=threads_per_sample)
+
     # Step 3: Remove artifacts
     output_artif_fp, num_seqs_left, _ = remove_artifacts_seqs(
         seqs_fp=output_derep_fp, ref_fp=ref_fp, working_dir=working_dir,
@@ -848,46 +923,50 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
                       seqs_fp, UserWarning)
         logger.warning('remove artifacts failed, aborting')
         return None
-    # Step 4: Multiple sequence alignment
+
+    # Step 4: All-against-all pairwise sequence alignments
+    output_psa_fp = None
     if num_seqs_left > 1:
-        output_msa_fp = join(working_dir,
-                             "%s.msa" % basename(output_artif_fp))
-        alignment = multiple_sequence_alignment(seqs_fp=output_artif_fp,
-                                                threads=threads_per_sample)
-        if not alignment:
-            warnings.warn('Problem performing multiple sequence alignment '
+        output_psa_fp = pairwise_sequence_alignments(
+            seqs_fp=output_artif_fp, threads=threads_per_sample)
+        if not output_psa_fp:
+            warnings.warn('Problem performing pairwise sequence alignments '
                           'on file %s' % seqs_fp, UserWarning)
-            logger.warning('msa failed. aborting')
+            logger.warning('pairwise sequence alignments failed. aborting')
             return None
     elif num_seqs_left == 1:
         # only one sequence after remove artifacts (but could be many reads)
-        # no need to run MSA - just use the pre-msa file as input for next step
-        output_msa_fp = output_artif_fp
+        # no need to run alignment - just use the pre-alignment file as input
+        # for next step
+        output_psa_fp = output_artif_fp
     else:
         err_msg = ('No sequences left after artifact removal in '
                    'file %s' % seqs_fp)
         warnings.warn(err_msg, UserWarning)
         logger.warning(err_msg)
         return None
+
     # Step 5: Launch deblur
     output_deblur_fp = join(working_dir,
-                            "%s.deblur" % basename(output_msa_fp))
+                            "%s.deblur" % basename(output_psa_fp))
     with open(output_deblur_fp, 'w') as f:
-        seqs = deblur(sequence_generator(output_msa_fp), mean_error,
-                      error_dist, indel_prob, indel_max)
+        seqs = deblur_psa(output_artif_fp, output_psa_fp, mean_error,
+                          error_dist, indel_prob, indel_max)
         if seqs is None:
             warnings.warn('multiple sequence alignment file %s contains '
-                          'no sequences' % output_msa_fp, UserWarning)
+                          'no sequences' % output_psa_fp, UserWarning)
             logger.warning('no sequences returned from deblur for file %s' %
-                           output_msa_fp)
+                           output_psa_fp)
             return None
         for s in seqs:
             # remove '-' from aligned sequences
             s.sequence = s.sequence.replace('-', '')
             f.write(s.to_fasta())
+
     # Step 6: Chimera removal
     output_no_chimeras_fp = remove_chimeras_denovo_from_seqs(
         output_deblur_fp, working_dir, threads=threads_per_sample)
+
     logger.info('finished processing file')
     return output_no_chimeras_fp
 
