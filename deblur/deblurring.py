@@ -300,6 +300,10 @@ def deblur_psa(fp_seqs_derep_noartifacts, fp_psa, mean_error=0.005,
     """
     logger = logging.getLogger(__name__)
 
+    if error_dist is None:
+        error_dist = get_default_error_profile()
+    logger.debug('Using error profile %s' % error_dist)
+
     # as vsearch pairwise alignment order in file is not guaranteed, we
     # here obtain correctly (i.e. abundance decreasing) ordered sequences
     seqs = []
@@ -311,6 +315,10 @@ def deblur_psa(fp_seqs_derep_noartifacts, fp_psa, mean_error=0.005,
             else:
                 seqs.append(Sequence(header[1:], line.strip()))
     labels = [s.label for s in seqs]
+    if len(seqs) <= 0:
+        logger.warning('no sequences deblurred')
+        return None
+    logger.info('deblurring %d sequences' % len(seqs))
 
     # read pairwise alignment results
     diffColumns, endgaps, gaps, mismatches = _psa_to_matrices(fp_psa, labels)
@@ -345,10 +353,15 @@ def deblur_psa(fp_seqs_derep_noartifacts, fp_psa, mean_error=0.005,
 
         corr = num_err[mismatches[i, js]]
         ind = indel[i, js]
-        corr = np.where(ind > indel_max, 0.0, np.where(ind > 0, corr * indel_prob, corr))
+        corr = np.where(
+            ind > indel_max,
+            0.0,
+            np.where(ind > 0, corr * indel_prob, corr))
         freq[js] -= corr
 
     for s, f in zip(seqs, freq):
         s.frequency = f
 
-    return [s for s in seqs if round(s.frequency) > 0]
+    result = [s for s in seqs if round(s.frequency) > 0]
+    logger.info('%d unique sequences left following deblurring' % len(result))
+    return result
