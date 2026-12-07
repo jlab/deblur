@@ -20,6 +20,7 @@ from deblur.deblurring import (deblur, get_default_error_profile)
 from deblur.parallel_deblur import parallel_deblur
 from deblur.workflow import (launch_workflow, trim_and_dereplicate_seqs,
                              remove_artifacts_seqs,
+                             pairwise_sequence_alignments,
                              multiple_sequence_alignment,
                              remove_chimeras_denovo_from_seqs,
                              split_sequence_file_on_sample_ids_to_files,
