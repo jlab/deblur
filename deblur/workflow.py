@@ -27,7 +27,7 @@ from biom.table import Table
 from biom.util import biom_open
 from biom import load_table
 
-from deblur.deblurring import deblur, deblur_psa
+from deblur.deblurring import deblur_psa
 
 
 sniff_fasta = skbio.io.io_registry.get_sniffer('fasta')
