@@ -192,12 +192,12 @@ def deblur(input_seqs, mean_error=0.005,
 
 
 def _psa_to_matrices(fp_psa, ordered_seq_labels):
-    """Reads vsearch allpairs_global pairwise alignment output file.
+    """Reads vsearch usearch_global (--self) pairwise alignment output file.
 
     Parameters
     ----------
     fp_psa : string
-        Filepath of vsearch allpairs_global output. Must contain certain
+        Filepath of vsearch usearch_global output. Must contain certain
         columns in this order. See first code line.
     ordered_seq_labels : [str]
         As multithreading cannot guarantee order of alignment results, we
@@ -212,6 +212,7 @@ def _psa_to_matrices(fp_psa, ordered_seq_labels):
         - gaps: number of alignment columns with gaps (not at begin/end)
         - mismatches: number of base substitution in alignment, also
                       accounting +1 for replacements with N
+    Pairs not reported by vsearch (too distant) have diffColumns = BIG.
 
     Raises
     ------
@@ -225,10 +226,6 @@ def _psa_to_matrices(fp_psa, ordered_seq_labels):
     vs = np.loadtxt(fp_psa, delimiter='\t', dtype=dt, comments=None, ndmin=1)
 
     n = len(ordered_seq_labels)
-    if len(vs) != n * (n - 1) // 2:
-        raise ValueError("expected %d pairs in %s, found %d"
-                         % (n * (n - 1) // 2, fp_psa, len(vs)))
-
     # note: order of alignments in the fp_psa file is random IF multiple
     # threads are used. Since sequence order is important for deblur, we
     # expect ordered labels from caller
@@ -245,6 +242,17 @@ def _psa_to_matrices(fp_psa, ordered_seq_labels):
                         (vs['tilo'] - 1) +         # leading in target
                         (vs['tl'] - vs['tihi']))   # trailing in target
 
+    # each pair may be reported twice (A->B and B->A), possibly with slightly
+    # different alignments. Keep the closer one, deterministically
+    # independent of output order.
+    lo, hi = np.minimum(i, j), np.maximum(i, j)
+    order = np.lexsort((vs['diffs'] + endgaps_per_pair, hi, lo))
+    lo_s, hi_s = lo[order], hi[order]
+    first = np.ones(len(order), dtype=bool)
+    first[1:] = (lo_s[1:] != lo_s[:-1]) | (hi_s[1:] != hi_s[:-1])
+    sel, a, b = order[first], lo_s[first], hi_s[first]
+
+    n = len(ordered_seq_labels)
     BIG = np.iinfo(np.int32).max // 4
     diffColumns = np.full((n, n), BIG, dtype=np.int32)
     endgaps = np.zeros((n, n), dtype=np.int32)
@@ -254,8 +262,8 @@ def _psa_to_matrices(fp_psa, ordered_seq_labels):
                  (endgaps, endgaps_per_pair),
                  (gaps, vs['gaps']),
                  (mismatches, vs['mism'])):
-        A[i, j] = v
-        A[j, i] = v
+        A[a, b] = v[sel]
+        A[b, a] = v[sel]
     return diffColumns, endgaps, gaps, mismatches
 
 
@@ -271,7 +279,7 @@ def deblur_psa(fp_seqs_derep_noartifacts, fp_psa, mean_error=0.005,
         fastA file with sequences.
     fp_psa : string
         result file of pairwise_sequence_alignments, i.e.
-        vsearch allpairs_global
+        vsearch usearch_global
     mean_error : float, optional
         The mean illumina error, used for original sequence estimate.
         Default: 0.005

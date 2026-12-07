@@ -559,13 +559,18 @@ def multiple_sequence_alignment(seqs_fp, threads=1):
     return msa_fp
 
 
-def pairwise_sequence_alignments(seqs_fp, threads=1):
+def pairwise_sequence_alignments(seqs_fp, max_hdist, seq_length, threads=1):
     """Perform all against all pairwise sequence alignments with vsearch.
 
     Parameters
     ----------
     seqs_fp: string
         filepath to FASTA file for pairwise sequence alignments
+    max_hdist : int
+        Maximal edit distance between two sequences, to be considered for
+        deblurring interaction.
+    seq_length : int
+        Expected sequence lengths (after trimming).
     threads: integer, optional
         number of threads to use. 0 to use all threads
 
@@ -583,16 +588,21 @@ def pairwise_sequence_alignments(seqs_fp, threads=1):
             'pairwise alignment failed. file %s has no reads' % seqs_fp)
         return None
     pairalignments_fp = seqs_fp + '.psa'
+
     params = [
         'vsearch',
         # alignment command of vsearch:
         # https://torognes.github.io/vsearch/
-        #                               commands/vsearch-allpairs_global.1.html
-        '--allpairs_global',
+        #                               commands/vsearch-usearch_global.1.html
+        '--usearch_global',
         seqs_fp,
-        '--acceptall',  # don't skip any alignments
+        '--db', seqs_fp,
+        '--self',  # skip self comparisons
+        '--id', str(1 - 2 * (max_hdist / seq_length)),  # pre-filter and omit pairs of comparisons with too high presumed edit distance (as those pairs of sequences won't be considered by deblur anyway but gains significant speedups)
         '--threads', str(threads),
         '--userout', pairalignments_fp,
+        '--qmask', 'none', '--dbmask', 'none',  # don't ignore Ns in k-mer based pre-filter
+        '--maxaccepts', str(0), '--maxrejects', str(64),  # get more than just the best hit
         '--n_mismatch',  # ensure aligning with N (ambiguos base) is a mismatch
         '--userfields',
         'query+target+qilo+ql+qihi+tilo+tl+tihi+diffs+gaps+mism'
@@ -928,7 +938,7 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
     output_psa_fp = None
     if num_seqs_left > 1:
         output_psa_fp = pairwise_sequence_alignments(
-            seqs_fp=output_artif_fp, threads=threads_per_sample)
+            seqs_fp=output_artif_fp, max_hdist=len(error_dist)-1, seq_length=trim_length-left_trim_length, threads=threads_per_sample)
         if not output_psa_fp:
             warnings.warn('Problem performing pairwise sequence alignments '
                           'on file %s' % seqs_fp, UserWarning)
