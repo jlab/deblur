@@ -12,6 +12,7 @@ from os import stat
 from glob import glob
 import logging
 import re
+import resource
 import scipy
 import numpy as np
 import subprocess
@@ -160,7 +161,8 @@ def trim_and_dereplicate_seqs(seqs_fp, output_fp, trim_len, left_trim_len,
         'pipefail',
         '-c',
         '%s | %s' % (cmd_trim, cmd_dereplicate)])
-
+    #print("cmd: %s | %s" % (cmd_trim, cmd_dereplicate))
+    #print(stdout, stderr, res)
     if not res == 0:
         msg = ('Problem running vsearch trimming '
                '& dereplication on file %s') % seqs_fp
