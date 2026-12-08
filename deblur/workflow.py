@@ -594,8 +594,8 @@ def pairwise_sequence_alignments(seqs_fp, max_hdist, threads=1):
                 if seq_length > 0:
                     # found second entry: abort
                     break
-                else:
-                    seq_length += len(line.strip())
+            else:
+                seq_length += len(line.strip())
 
     pairalignments_fp = seqs_fp + '.psa'
 
