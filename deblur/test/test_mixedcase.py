@@ -48,7 +48,7 @@ class TestScript(TestCase):
             fp_table,
             [(join(self.data_dir, 'usecase_mixedchars',
                    ('1.SKB7.640196.fastq.trim.derep.'
-                    'no_artifacts.msa.deblur.no_chimeras')), '1.SKB7.640196'),
+                    'no_artifacts.psa.deblur.no_chimeras')), '1.SKB7.640196'),
              (join(self.data_dir, 'usecase_mixedchars',
                    ('1.SKB8.640193.fastq.trim.derep.'
                     'no_artifacts.deblur.no_chimeras')), '1.SKB8.640193')],

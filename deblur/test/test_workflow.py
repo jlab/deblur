@@ -711,13 +711,13 @@ class workflowTests(TestCase):
         filelist = get_files_for_table(self.test_data_dir)
         file1 = join(self.test_data_dir,
                      'testmerge.fasta.trim.derep.no_artifacts'
-                     '.msa.deblur.no_chimeras')
+                     '.psa.deblur.no_chimeras')
         file2 = join(self.test_data_dir,
                      'testmerge2.fasta.trim.derep.no_artifacts'
-                     '.msa.deblur.no_chimeras')
+                     '.psa.deblur.no_chimeras')
         file3 = join(self.test_data_dir,
                      'testmerge.fastq.trim.derep.no_artifacts'
-                     '.msa.deblur.no_chimeras')
+                     '.psa.deblur.no_chimeras')
         self.assertEqual(len(filelist), 3)
         fnames, sample_names = zip(*filelist)
         self.assertIn(file1, fnames)
@@ -729,10 +729,10 @@ class workflowTests(TestCase):
         # merge the fasta files
         m1 = join(self.test_data_dir,
                   'testmerge.fasta.trim.derep.no_artifacts'
-                  '.msa.deblur.no_chimeras')
+                  '.psa.deblur.no_chimeras')
         m2 = join(self.test_data_dir,
                   'testmerge2.fasta.trim.derep.no_artifacts'
-                  '.msa.deblur.no_chimeras')
+                  '.psa.deblur.no_chimeras')
         outfile = join(self.working_dir, 'testmerge.biom')
         fasta_outfile = join(self.working_dir, 'testmerge.seq.fa')
         create_otu_table(outfile, [(m1, 'testmerge'), (m2, 'testmerge2')],
@@ -797,10 +797,10 @@ class workflowTests(TestCase):
         # merge the fasta files
         m1 = join(self.test_data_dir,
                   'testmerge.fasta.trim.derep.no_artifacts'
-                  '.msa.deblur.no_chimeras')
+                  '.psa.deblur.no_chimeras')
         m2 = join(self.test_data_dir,
                   'testmerge2.fasta.trim.derep.no_artifacts'
-                  '.msa.deblur.no_chimeras')
+                  '.psa.deblur.no_chimeras')
         outfile = join(self.working_dir, 'testmerge.biom')
         with self.assertWarns(UserWarning):
             create_otu_table(outfile, [(m1, 'testmerge'), (m2, 'testmerge')])
