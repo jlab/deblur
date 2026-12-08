@@ -589,12 +589,13 @@ def pairwise_sequence_alignments(seqs_fp, max_hdist, threads=1):
     # that sequences in this file are all of the same length
     seq_length = 0
     with open(seqs_fp, 'r') as f:
-        for line in f.readlines():
+        for line in f:
             if line.startswith(">"):
                 if seq_length > 0:
                     # found second entry: abort
                     break
-                seq_length += len(line.strip())
+                else:
+                    seq_length += len(line.strip())
 
     pairalignments_fp = seqs_fp + '.psa'
 
