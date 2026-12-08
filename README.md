@@ -8,9 +8,9 @@ Deblur is a greedy deconvolution algorithm for amplicon sequencing based on Illu
 
 Install
 =======
-- Deblur requires Python 3.8. If Python 3.8 is not installed, you can create a [conda](http://conda.pydata.org/docs/install/quick.html) environment for Deblur using:
+- Deblur requires Python >=3.8. If Python is not installed, you can create a [conda](http://conda.pydata.org/docs/install/quick.html) environment for Deblur using:
 ```
-conda create -n deblurenv python=3.8 numpy
+conda create -n deblurenv python numpy
 ```
 
 and activate it using:
@@ -22,10 +22,9 @@ source activate deblurenv
 
 Install Deblur dependencies and Deblur itself:
 ```
-conda install -c bioconda -c biocore VSEARCH>=2.7.0 MAFFT>=7.394 SortMeRNA=2.0 biom-format deblur
+conda install -c bioconda -c biocore VSEARCH>=2.32.0 MAFFT>=7.526 SortMeRNA=4.3.7 biom-format deblur
 ```
 
-N.B. Some dependencies are version restricted at the moment but for different reasons. SortMeRNA 2.1 has a different output format which Deblur is not compatible with yet. A review of the changelog did not reveal any remarkable notes (e.g., bugs) about the reasons for the differences. In testing, the differences affected <0.1% of the sOTUs. As a precaution, we are advising the use of these specific versions for consistency with the manuscript.
 
 Example usage
 =============
