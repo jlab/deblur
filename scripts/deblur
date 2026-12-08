@@ -338,7 +338,7 @@ def remove_chimeras_denovo(seqs_fp, output_fp, log_level, log_file):
               "sequences appearing at least min-reads in all samples "
               "combined.")
 @click.option('--file_type', required=False, type=str,
-              default='.fasta.trim.derep.no_artifacts.msa.deblur.no_chimeras',
+              default='.fasta.trim.derep.no_artifacts.psa.deblur.no_chimeras',
               show_default=True,
               help='ending of files to be added to the biom table')
 @click.option('--log-level', required=False,
@@ -362,7 +362,7 @@ def build_biom_table(seqs_fp, output_biom_fp, min_reads, file_type, log_level,
       ('all.biom', 'reference-hit.biom', 'reference-non-hit.biom')
     file_type : str
       the files type to add to the table
-      (default='.trim.derep.no_artifacts.msa.deblur.no_chimeras',
+      (default='.trim.derep.no_artifacts.psa.deblur.no_chimeras',
       can be '.fasta' or '.fa' if needed)
     """
     start_log(level=log_level * 10, filename=log_file)
