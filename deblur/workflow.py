@@ -473,10 +473,6 @@ def remove_artifacts_seqs(seqs_fp,
                   '--workdir', run_dir,
                   '--index', '0',
                   '--threads', str(threads)]
-        # params = ['sortmerna', '--reads', seqs_fp, '--ref', '%s,%s' %
-        #           (db, ref_db_fp[i]),
-        #           '--aligned', blast_output, '--blast', '3', '--best', '1',
-        #           '--print_all_reads', '-v', '-e', '100']
         sout, serr, res = _system_call(params)
         shutil.rmtree(run_dir, ignore_errors=True)
         if not res == 0:
