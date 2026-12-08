@@ -961,10 +961,12 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
             logger.warning('pairwise sequence alignments failed. aborting')
             return None
     elif num_seqs_left == 1:
-        # only one sequence after remove artifacts (but could be many reads)
-        # no need to run alignment - just use the pre-alignment file as input
-        # for next step
-        output_psa_fp = output_artif_fp
+        # only one sequence after remove artifacts (but could be many reads):
+        # nothing to align. deblur_psa still expects a (here empty) pairwise
+        # alignment file, and the name '.psa' keeps the output file name
+        # consistent with the other samples (see get_files_for_table).
+        output_psa_fp = output_artif_fp + '.psa'
+        open(output_psa_fp, 'w').close()
     else:
         err_msg = ('No sequences left after artifact removal in '
                    'file %s' % seqs_fp)
