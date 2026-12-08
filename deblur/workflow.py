@@ -12,7 +12,6 @@ from os import stat
 from glob import glob
 import logging
 import re
-import resource
 import scipy
 import numpy as np
 import subprocess
@@ -559,7 +558,7 @@ def multiple_sequence_alignment(seqs_fp, threads=1):
     return msa_fp
 
 
-def pairwise_sequence_alignments(seqs_fp, max_hdist, seq_length, threads=1):
+def pairwise_sequence_alignments(seqs_fp, max_hdist, threads=1):
     """Perform all against all pairwise sequence alignments with vsearch.
 
     Parameters
@@ -569,8 +568,6 @@ def pairwise_sequence_alignments(seqs_fp, max_hdist, seq_length, threads=1):
     max_hdist : int
         Maximal edit distance between two sequences, to be considered for
         deblurring interaction.
-    seq_length : int
-        Expected sequence lengths (after trimming).
     threads: integer, optional
         number of threads to use. 0 to use all threads
 
@@ -587,6 +584,18 @@ def pairwise_sequence_alignments(seqs_fp, max_hdist, seq_length, threads=1):
         logger.warning(
             'pairwise alignment failed. file %s has no reads' % seqs_fp)
         return None
+
+    # obtain sequence length by peeking into input file. Caller must ensure
+    # that sequences in this file are all of the same length
+    seq_length = 0
+    with open(seqs_fp, 'r') as f:
+        for line in f.readlines():
+            if line.startswith(">"):
+                if seq_length > 0:
+                    # found second entry: abort
+                    break
+                seq_length += len(line.strip())
+
     pairalignments_fp = seqs_fp + '.psa'
 
     params = [
@@ -598,12 +607,18 @@ def pairwise_sequence_alignments(seqs_fp, max_hdist, seq_length, threads=1):
         seqs_fp,
         '--db', seqs_fp,
         '--self',  # skip self comparisons
-        '--id', str(1 - 2 * (max_hdist / seq_length)),  # pre-filter and omit pairs of comparisons with too high presumed edit distance (as those pairs of sequences won't be considered by deblur anyway but gains significant speedups)
+        # pre-filter and omit pairs of comparisons with too high presumed edit
+        # distance (as those pairs of sequences won't be considered by deblur
+        # anyway but gains significant speedups)
+        '--id', str(1 - 2 * (max_hdist / seq_length)),
         '--threads', str(threads),
         '--userout', pairalignments_fp,
-        '--qmask', 'none', '--dbmask', 'none',  # don't ignore Ns in k-mer based pre-filter
-        '--maxaccepts', str(0), '--maxrejects', str(64),  # get more than just the best hit
-        '--n_mismatch',  # ensure aligning with N (ambiguos base) is a mismatch
+        # don't ignore Ns in k-mer based pre-filter
+        '--qmask', 'none', '--dbmask', 'none',
+        # get more than just the best hit
+        '--maxaccepts', str(0), '--maxrejects', str(64),
+        # ensure aligning with N (ambiguos base) is a mismatch
+        '--n_mismatch',
         '--userfields',
         'query+target+qilo+ql+qihi+tilo+tl+tihi+diffs+gaps+mism'
     ]
@@ -938,7 +953,8 @@ def launch_workflow(seqs_fp, working_dir, mean_error, error_dist,
     output_psa_fp = None
     if num_seqs_left > 1:
         output_psa_fp = pairwise_sequence_alignments(
-            seqs_fp=output_artif_fp, max_hdist=len(error_dist)-1, seq_length=trim_length-left_trim_length, threads=threads_per_sample)
+            seqs_fp=output_artif_fp, max_hdist=len(error_dist)-1,
+            threads=threads_per_sample)
         if not output_psa_fp:
             warnings.warn('Problem performing pairwise sequence alignments '
                           'on file %s' % seqs_fp, UserWarning)
