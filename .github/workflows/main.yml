@@ -61,13 +61,15 @@ jobs:
           cache-environment: true
           post-cleanup: all
 
-      - name: Replace conda SortMeRNA with release binary (Python 3.8)
-        if: matrix.python-version == '3.8'
+      - name: Replace conda SortMeRNA with release binary (Python 3.8 and 3.10)
+        if: contains(fromJSON('["3.8","3.10"]'), matrix.python-version)
+        env:
+          SMR_VERSION: ${{ fromJSON('{"3.8":"4.3.7","3.10":<"7.0.0"}')[matrix.python-version] }}
         run: |
           set -o pipefail
           target=$(which -a sortmerna | head -n 1)
-          wget -qO- https://github.com/sortmerna/sortmerna/releases/download/v4.3.7/sortmerna-4.3.7-Linux.tar.gz \
-            | tar -xz -C "$RUNNER_TEMP" --strip-components=2 sortmerna-4.3.7-Linux/bin/sortmerna
+          wget -qO- https://github.com/sortmerna/sortmerna/releases/download/v${SMR_VERSION}/sortmerna-${SMR_VERSION}-Linux.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP" --strip-components=2 sortmerna-${SMR_VERSION}-Linux/bin/sortmerna
           mv -v $RUNNER_TEMP/sortmerna $target && chmod a+x $target
           sortmerna --version
 
