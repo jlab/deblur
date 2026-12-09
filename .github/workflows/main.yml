@@ -64,7 +64,7 @@ jobs:
       - name: Replace conda SortMeRNA with release binary (Python 3.8 and 3.10)
         if: contains(fromJSON('["3.8","3.10"]'), matrix.python-version)
         env:
-          SMR_VERSION: ${{ fromJSON('{"3.8":"4.3.7","3.10":<"7.0.0"}')[matrix.python-version] }}
+          SMR_VERSION: ${{ fromJSON('{"3.8":"4.3.7","3.10":"7.0.0"}')[matrix.python-version] }}
         run: |
           set -o pipefail
           target=$(which -a sortmerna | head -n 1)
