@@ -201,7 +201,7 @@ def dereplicate(seqs_fp, output_fp, min_size, log_level, log_file):
               help="Keep all sequences aligning to this indexed "
                    "database. For multiple databases, the order "
                    "must follow that of --ref-fp, for example, "
-                   "--ref-db-fp db1.idx --ref-db-fp db2.idx ..")
+                   "--ref-db-fp db1.smr_idx --ref-db-fp db2.smr_idx ..")
 @click.option('--negate/--only-pos', '-n/', required=False, default=True,
               is_flag=True, show_default=True,
               help=("Use --negate (i.e. True) to discard all sequences "
@@ -443,12 +443,15 @@ def build_biom_table(seqs_fp, output_biom_fp, min_reads, file_type, log_level,
 @click.option('--pos-ref-db-fp', required=False, multiple=True,
               type=click.Path(resolve_path=True, readable=True, exists=False,
                               file_okay=True),
-              help=("An indexed version of the positive filtering database. "
+              help=("An indexed version of the positive filtering database "
+                    "(a SortMeRNA >= 4 index directory, e.g. created by "
+                    "build-db-index). "
                     "This can be useful to avoid incurring the expense of "
                     "reindexing on every run. If not supplied, deblur will "
                     "index the database. For multiple databases, the order "
                     "must follow that of --pos-ref-fp, for example, "
-                    "--pos-ref-db-fp db1.idx --pos-ref-db-fp db2.idx .."))
+                    "--pos-ref-db-fp db1.smr_idx "
+                    "--pos-ref-db-fp db2.smr_idx .."))
 @click.option('--neg-ref-fp', required=False, multiple=True,
               default=[], show_default=False,
               type=click.Path(resolve_path=True, readable=True, exists=True,
@@ -466,7 +469,8 @@ def build_biom_table(seqs_fp, output_biom_fp, min_reads, file_type, log_level,
                    "If not supplied, deblur will index the database."
                    "For multiple databases, the order "
                    "must follow that of --neg-ref-fp, for example, "
-                   "--neg-ref-db-fp db1.idx --neg-ref-db-fp db2.idx ..")
+                   "--neg-ref-db-fp db1.smr_idx "
+                   "--neg-ref-db-fp db2.smr_idx ..")
 @click.option('--overwrite', '-w', required=False, type=bool, default=False,
               is_flag=True,
               show_default=True, help="Overwrite output directory if exists.")
@@ -594,7 +598,7 @@ def workflow(seqs_fp, output_dir, pos_ref_fp, pos_ref_db_fp,
                         'output %s' % (seqs_fp, out_dir_split))
             mkdir(out_dir_split)
             created_split_dir = out_dir_split
-            with open(seqs_fp, 'U') as seqs_f:
+            with open(seqs_fp, 'r') as seqs_f:
                 split_sequence_file_on_sample_ids_to_files(
                     seqs_f,
                     out_dir_split)
