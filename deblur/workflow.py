@@ -12,7 +12,6 @@ from os import stat
 from glob import glob
 import logging
 import re
-import resource
 import scipy
 import numpy as np
 import subprocess
