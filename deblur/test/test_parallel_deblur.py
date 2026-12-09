@@ -110,17 +110,17 @@ class parallelDeblurTests(TestCase):
 
         deb1res = join(deblur_working_dir,
                        'seqs_s1.fasta.trim.derep.no_artifacts'
-                       '.msa.deblur.no_chimeras')
+                       '.psa.deblur.no_chimeras')
         self.compare_result(deb1res, self.orig_s1_fp, trim_length=trim_length)
 
         deb2res = join(deblur_working_dir,
                        'seqs_s2.fasta.trim.derep.no_artifacts'
-                       '.msa.deblur.no_chimeras')
+                       '.psa.deblur.no_chimeras')
         self.compare_result(deb2res, self.orig_s2_fp, trim_length=trim_length)
 
         deb3res = join(deblur_working_dir,
                        'seqs_s3.fasta.trim.derep.no_artifacts'
-                       '.msa.deblur.no_chimeras')
+                       '.psa.deblur.no_chimeras')
         self.compare_result(deb3res, self.orig_s3_fp, trim_length=trim_length)
 
 

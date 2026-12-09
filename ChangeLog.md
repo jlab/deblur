@@ -1,5 +1,22 @@
 # deblur changelog
 
+## Version 1.2.0-dev
+
+### Maintenance
+
+* Updated to Python 3.15
+* Updated MAFFT to 7.526
+* Updated vsearch to 2.32.0
+* Updated SortMeRNA to 8.0.2
+  This required minor changes in the code, as binary `index_db` not longer exists as standalone program and output changed slightly.
+
+Above changed led to a speed-up of approx. 2-fold, primarily due to faster parsing of fastQ files via scikit-bio. Resulting feature-tables differ slightly.
+
+### Performance enhancments
+
+* First step in the deblur workflow is to trim sequences to a given length. This was done via skbio. Replacing this with vsearch massively improved runtime. We furthermore merged this step with the subsequent dereplication step via unix pipe.
+* Deblur relied on mafft multiple sequence alignments to determine Hamming distance between two sequences in order to decide if the less frequent is originated from the more frequent by read errors from Illumina devices. We replaced this step with pairwise sequence alignment via vsearch's usearch_global, a software that makes used of multiple cores. We thus now use edit distances with a simple scoring schema, i.e. matches are neutral, mismatches, insertions and deletions increase by 1. Resulting feature-tables are not 100% identical to previous versions, but differences are minor and ASV selection should be improved by this changes as distances are not distored by all other sequences in the same multiple sequence alignment.
+
 ## Version 1.1.1-dev
 
 ## Version 1.1.1
